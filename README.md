@@ -42,7 +42,7 @@ Everything runs strictly inside the project folder. No files are written to the 
 ```
 .\START.bat
 ```
-On first run it automatically downloads Node.js (~25 MB) and the OpenClaude engine (~5 MB), then walks you through provider selection. Every subsequent launch skips setup and goes straight to the menu.
+On first run it automatically downloads Node.js (~25 MB), portable Git for Windows, portable Python, and the OpenClaude engine, then walks you through provider selection. Every subsequent launch skips setup and goes straight to the menu.
 
 ### Linux / macOS
 ```bash
@@ -69,8 +69,10 @@ OpenClaude-Multi-Platform/
 │   ├── ollama/                Local Ollama binary and model storage
 │   └── proxy.log              Speed proxy activity log (silent background)
 │
-├── engine/                    Node.js runtime + OpenClaude npm package
+├── engine/                    Node.js runtime + OpenClaude npm package + portable tools
 │   ├── node-win-x64/          Bundled Node.js (Windows)
+│   ├── git-win-x64/           Portable Git for Windows (auto-downloaded on first run)
+│   ├── python/                Portable Python runtime (auto-downloaded on first run)
 │   └── node_modules/
 │       └── @gitlawb/openclaude/
 │
@@ -170,7 +172,7 @@ Proxy activity is logged silently to `data/proxy.log` — it never writes to the
 
 ## Security & Privacy
 
-- **Zero Footprint** — `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `CLAUDE_CONFIG_DIR` are all redirected to `data/`, keeping the host system clean.
+- **Zero Footprint** — `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CLAUDE_CONFIG_DIR`, browser profile state, portable Git, and portable Python are redirected into the package so the host system stays clean.
 - **No Telemetry** — Nothing is sent anywhere except your chosen AI provider.
 - **API Key Safety** — Keys are stored only in `data/ai_settings.env` on your drive.
 - **Approval Mode** — In Normal Mode the agent asks before any file write or shell command.
@@ -185,11 +187,129 @@ Proxy activity is logged silently to `data/proxy.log` — it never writes to the
 | **Linux** | `curl` (pre-installed on most distros) |
 | **macOS** | `curl` (pre-installed) |
 
-**Disk space:** ~150 MB for Node.js + engine. Local Ollama models require additional space (800 MB–8 GB depending on model).
+**Disk space:** ~150 MB for Node.js + engine. Portable Git and portable Python increase the first-run footprint further, and local Ollama models require additional space (800 MB–8 GB depending on model).
 
 ---
 
-## Troubleshooting
+## Flash Drive Test Checklist (Windows)
+
+Use this checklist when moving the package to another Windows PC for real portable testing.
+
+### 1. Prepare the flash drive
+- Copy the full `OpenClaude-Portable-test` folder to the flash drive.
+- Plug it into the target PC.
+- Make sure the PC has internet on first run, because it may need to download:
+  - Node.js
+  - Portable Git for Windows
+  - Portable Python
+  - OpenClaude engine
+
+### 2. Run the main launcher
+Start:
+
+```powershell
+.\START.bat
+```
+
+Notes:
+- First run can take a while.
+- On slower flash drives or USB 2.0 ports, extraction may look idle for a few minutes.
+
+### 3. Confirm portable tools were created in `engine\`
+After first run, check that these paths exist:
+- `engine\node-win-x64`
+- `engine\git-win-x64`
+- `engine\python`
+- `engine\node_modules\@gitlawb\openclaude`
+
+Important files to verify:
+- `engine\python\python.exe`
+- `engine\git-win-x64\cmd\git.exe` or `engine\git-win-x64\bin\git.exe`
+
+### 4. Confirm app data stays on the flash drive
+Check that `data\` starts filling with portable state:
+- `data\openclaude`
+- `data\home`
+- `data\config`
+- `data\app_data`
+- `data\cache`
+- `data\local_app_data`
+
+If you open the dashboard, also check:
+- `data\browser-profile`
+- `data\chats`
+
+If you use local models, also check:
+- `data\ollama`
+- `data\models`
+
+### 5. Test an OpenAI-compatible provider
+From `START.bat`, choose:
+- `Custom API`
+
+Then enter:
+- Base URL
+- API key if required
+- Model name
+
+After saving, confirm this file was updated on the flash drive:
+- `data\ai_settings.env`
+
+Look for values such as:
+- `OPENAI_BASE_URL=...`
+- `OPENAI_MODEL=...`
+- `OPENAI_API_KEY=...` if your provider uses one
+
+### 6. Test launching OpenClaude
+From the main menu, choose:
+- `Normal Mode`
+
+Try a simple prompt such as:
+- `hello`
+- `buat file txt test kecil`
+- or a simple question about the active model
+
+Goal:
+- confirm the engine starts
+- confirm the provider config loads correctly
+- confirm session state starts being stored on the flash drive
+
+### 7. Test the dashboard
+Run:
+
+```powershell
+.\tools\Open_Dashboard.bat
+```
+
+Then verify:
+- the browser opens
+- `data\browser-profile` is created and grows
+
+In the dashboard:
+- create a new chat
+- send a short message
+
+Then confirm a chat file appears under:
+- `data\chats\*.json`
+
+### 8. Check portable tool status
+If the dashboard system view is available, the ideal result is:
+- `portableGit: true`
+- `portablePython: true`
+
+### 9. If something fails, collect these files
+If the test fails on another PC, save these details for debugging:
+- screenshot or exact error from `START.bat`
+- contents of `engine\`
+- contents of `data\`
+- log files if present:
+  - `engine\node-download.log`
+  - `engine\python-download.log`
+  - `engine\openclaude-engine-install.log`
+
+This usually gives enough information to diagnose whether the problem is download-related, antivirus-related, permissions-related, or a portability path issue.
+
+---
 
 | Symptom | Fix |
 |---|---|

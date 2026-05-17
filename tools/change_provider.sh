@@ -11,6 +11,17 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DATA_DIR="$ROOT_DIR/data"
 ENV_FILE="$DATA_DIR/ai_settings.env"
 
+# Portable data - keep everything on USB even when reconfiguring directly
+export CLAUDE_CONFIG_DIR="$DATA_DIR/openclaude"
+export HOME="$DATA_DIR/home"
+export USERPROFILE="$HOME"
+export APPDATA="$DATA_DIR/app_data"
+export LOCALAPPDATA="$DATA_DIR/local_app_data"
+export XDG_CONFIG_HOME="$DATA_DIR/config"
+export XDG_DATA_HOME="$DATA_DIR/app_data"
+export XDG_CACHE_HOME="$DATA_DIR/cache"
+mkdir -p "$CLAUDE_CONFIG_DIR" "$HOME" "$APPDATA" "$LOCALAPPDATA" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+
 mask_key() {
     local key="$1"
     [ -z "$key" ] && echo "not set" && return

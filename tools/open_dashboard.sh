@@ -42,9 +42,38 @@ fi
 # Portable data
 DATA_DIR="$ROOT_DIR/data"
 export CLAUDE_CONFIG_DIR="$DATA_DIR/openclaude"
+export HOME="$DATA_DIR/home"
+export USERPROFILE="$HOME"
+export APPDATA="$DATA_DIR/app_data"
+export LOCALAPPDATA="$DATA_DIR/local_app_data"
 export XDG_CONFIG_HOME="$DATA_DIR/config"
 export XDG_DATA_HOME="$DATA_DIR/app_data"
-mkdir -p "$CLAUDE_CONFIG_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
+export XDG_CACHE_HOME="$DATA_DIR/cache"
+PORTABLE_BROWSER_PROFILE="$DATA_DIR/browser-profile"
+mkdir -p "$CLAUDE_CONFIG_DIR" "$HOME" "$APPDATA" "$LOCALAPPDATA" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME" "$PORTABLE_BROWSER_PROFILE"
+
+open_browser() {
+    local url="http://localhost:3000"
+    if command -v microsoft-edge >/dev/null 2>&1; then
+        (sleep 1 && microsoft-edge --user-data-dir="$PORTABLE_BROWSER_PROFILE/edge" "$url") >/dev/null 2>&1 &
+        return 0
+    fi
+    if command -v google-chrome >/dev/null 2>&1; then
+        (sleep 1 && google-chrome --user-data-dir="$PORTABLE_BROWSER_PROFILE/chrome" "$url") >/dev/null 2>&1 &
+        return 0
+    fi
+    if command -v chromium >/dev/null 2>&1; then
+        (sleep 1 && chromium --user-data-dir="$PORTABLE_BROWSER_PROFILE/chromium" "$url") >/dev/null 2>&1 &
+        return 0
+    fi
+    if command -v open &>/dev/null; then
+        (sleep 1 && open "$url") >/dev/null 2>&1 &
+    elif command -v termux-open-url &>/dev/null; then
+        (sleep 1 && termux-open-url "$url") >/dev/null 2>&1 &
+    elif command -v xdg-open &>/dev/null; then
+        (sleep 1 && xdg-open "$url") >/dev/null 2>&1 &
+    fi
+}
 
 echo ""
 echo -e "${CYAN}=========================================================${RESET}"
@@ -68,7 +97,7 @@ if lsof -i :3000 >/dev/null 2>&1 || lsof -i :3000 2>/dev/null | grep -q ':3000 '
     echo ""
     read -p "  Select (1 or 2): " PORT_CHOICE
     if [ "$PORT_CHOICE" = "1" ]; then
-        open "http://localhost:3000" 2>/dev/null &
+        open_browser
         echo -e "  ${GREEN}[OK] Browser opened!${RESET}"
         exit 0
     fi
@@ -80,14 +109,7 @@ echo -e "  ${CYAN}[~] Starting dashboard server...${RESET}"
 echo -e "  ${DIM}Dashboard will be available at ${BOLD}http://localhost:3000${RESET}"
 echo ""
 
-# Open browser
-if command -v open &>/dev/null; then
-    (sleep 1 && open "http://localhost:3000") &
-elif command -v termux-open-url &>/dev/null; then
-    (sleep 1 && termux-open-url "http://localhost:3000") &
-elif command -v xdg-open &>/dev/null; then
-    (sleep 1 && xdg-open "http://localhost:3000") &
-fi
+open_browser
 
 echo -e "  ${GREEN}[OK] Browser opening...${RESET}"
 echo -e "  ${DIM}Press Ctrl+C to stop the dashboard.${RESET}"

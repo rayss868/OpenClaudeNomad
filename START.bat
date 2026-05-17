@@ -29,8 +29,18 @@ set "NODE_FALLBACK_URL=https://r2.nodejs.org/dist/v%NODE_VERSION%/node-v%NODE_VE
 set "GIT_VERSION=2.54.0"
 set "GIT_DIR_NAME=git-win-x64"
 set "GIT_DIR=%ENGINE_DIR%\%GIT_DIR_NAME%"
+set "GIT_CMD_EXE=%GIT_DIR%\cmd\git.exe"
+set "GIT_BIN_EXE=%GIT_DIR%\bin\git.exe"
 set "GIT_BASH=%GIT_DIR%\bin\bash.exe"
-set "GIT_EXE=%GIT_DIR%\bin\git.exe"
+set "GIT_EXE=%GIT_CMD_EXE%"
+set "PYTHON_VERSION=3.12.10"
+set "PYTHON_DIR_NAME=python"
+set "PYTHON_DIR=%ENGINE_DIR%\%PYTHON_DIR_NAME%"
+set "PYTHON_ARCHIVE=%ENGINE_DIR%\python.zip"
+set "PYTHON_DOWNLOAD_LOG=%ENGINE_DIR%\python-download.log"
+set "PYTHON_PRIMARY_URL=https://www.python.org/ftp/python/%PYTHON_VERSION%/python-%PYTHON_VERSION%-embed-amd64.zip"
+set "PYTHON_EXE=%PYTHON_DIR%\python.exe"
+set "PYTHON_PTH=%PYTHON_DIR%\python312._pth"
 set "OPENCLAUDE_DIR=%ENGINE_DIR%\node_modules\@gitlawb\openclaude"
 set "OC_BIN=%OPENCLAUDE_DIR%\bin\openclaude"
 set "OC_CLI=%OPENCLAUDE_DIR%\dist\cli.mjs"
@@ -186,7 +196,12 @@ exit /b 1
 
 :: 2.1 Check GitPortable
 if not exist "%GIT_BASH%" goto repair_git
-if not exist "%GIT_EXE%" goto repair_git
+if not exist "%GIT_CMD_EXE%" if not exist "%GIT_BIN_EXE%" goto repair_git
+if exist "%GIT_CMD_EXE%" (
+    set "GIT_EXE=%GIT_CMD_EXE%"
+) else (
+    set "GIT_EXE=%GIT_BIN_EXE%"
+)
 goto git_ready
 :repair_git
 if exist "%GIT_DIR%" (
@@ -212,22 +227,111 @@ if not exist "%GIT_BASH%" (
     )
     del "%ENGINE_DIR%\GitPortable.exe"
     if not exist "%GIT_BASH%" goto incomplete_git
-    if not exist "%GIT_EXE%" goto incomplete_git
+    if not exist "%GIT_CMD_EXE%" if not exist "%GIT_BIN_EXE%" goto incomplete_git
+    if exist "%GIT_CMD_EXE%" (
+        set "GIT_EXE=%GIT_CMD_EXE%"
+    ) else (
+        set "GIT_EXE=%GIT_BIN_EXE%"
+    )
     echo   !GREEN![OK] GitPortable installed to %GIT_DIR%!RESET!
 )
 
 goto git_ready
 :incomplete_git
 echo   !RED![ERROR] GitPortable install is incomplete.!RESET!
-echo   !DIM!        Missing expected files under %GIT_DIR%\bin!RESET!
+echo   !DIM!        Missing expected files under %GIT_DIR%!RESET!
 pause
 exit /b 1
 :git_ready
 set "CLAUDE_CODE_GIT_BASH_PATH=%GIT_BASH%"
 set "GIT_BASH=%GIT_BASH%"
-set "PATH=%GIT_DIR%\cmd;%GIT_DIR%\bin;%GIT_DIR%\usr\bin;%PATH%"
+set "PATH=%GIT_DIR%\cmd;%GIT_DIR%\bin;%GIT_DIR%\usr\bin;%NODE_DIR%;%PYTHON_DIR%;%PATH%"
 
-:: 3. Check for flags (--offline, --quick)
+
+:: 2.2 Check Portable Python
+if not exist "%PYTHON_EXE%" goto repair_python
+if exist "%PYTHON_PTH%" goto python_ready
+goto python_ready
+:repair_python
+if exist "%PYTHON_DIR%" (
+    echo   !YELLOW![~] Incomplete Portable Python detected. Reinstalling...!RESET!
+    rmdir /s /q "%PYTHON_DIR%"
+)
+echo   !YELLOW![~] Portable Python not found for Windows-x64. Downloading...!RESET!
+echo   !DIM!    Version: %PYTHON_VERSION%!RESET!
+echo   !DIM!    Download log: %PYTHON_DOWNLOAD_LOG%!RESET!
+if exist "%PYTHON_ARCHIVE%" del "%PYTHON_ARCHIVE%" >nul 2>&1
+if exist "%PYTHON_DOWNLOAD_LOG%" del "%PYTHON_DOWNLOAD_LOG%" >nul 2>&1
+call :download_python "%PYTHON_PRIMARY_URL%" "official Python CDN"
+if errorlevel 1 goto python_download_failed
+echo   !YELLOW![~] Extracting Portable Python...!RESET!
+echo   !DIM!    This can be silent for a few minutes on external drives.!RESET!
+if exist "%PYTHON_DIR%" rmdir /s /q "%PYTHON_DIR%"
+mkdir "%PYTHON_DIR%"
+powershell -NoProfile -Command "Expand-Archive -Path '%PYTHON_ARCHIVE%' -DestinationPath '%PYTHON_DIR%' -Force"
+if errorlevel 1 (
+    echo   !RED![ERROR] Failed to extract Portable Python!!RESET!
+    del "%PYTHON_ARCHIVE%" >nul 2>&1
+    pause
+    exit /b 1
+)
+del "%PYTHON_ARCHIVE%" >nul 2>&1
+if not exist "%PYTHON_EXE%" goto incomplete_python
+if exist "%PYTHON_PTH%" (
+    powershell -NoProfile -Command "$pth = '%PYTHON_PTH%'; $content = Get-Content -Path $pth; $updated = $content | ForEach-Object { if ($_ -eq '#import site') { 'import site' } else { $_ } }; Set-Content -Path $pth -Value $updated -Encoding ASCII"
+)
+echo   !GREEN![OK] Portable Python installed to %PYTHON_DIR%!RESET!
+goto python_ready
+:incomplete_python
+echo   !RED![ERROR] Portable Python install is incomplete.!RESET!
+echo   !DIM!        Missing expected files under %PYTHON_DIR%!RESET!
+pause
+exit /b 1
+:python_ready
+set "PATH=%PYTHON_DIR%;%PATH%"
+
+goto after_python_download_helpers
+
+:download_python
+set "PYTHON_URL=%~1"
+set "PYTHON_SOURCE=%~2"
+echo   !YELLOW![~] Downloading Portable Python from !PYTHON_SOURCE!...!RESET!
+echo [%DATE% %TIME%] Trying !PYTHON_SOURCE!: !PYTHON_URL!>>"%PYTHON_DOWNLOAD_LOG%"
+curl.exe --fail --location --retry 3 --retry-delay 3 --connect-timeout 20 "!PYTHON_URL!" --output "%PYTHON_ARCHIVE%" >>"%PYTHON_DOWNLOAD_LOG%" 2>&1
+if errorlevel 1 (
+    echo [%DATE% %TIME%] Failed: !PYTHON_SOURCE!>>"%PYTHON_DOWNLOAD_LOG%"
+    if exist "%PYTHON_ARCHIVE%" del "%PYTHON_ARCHIVE%" >nul 2>&1
+    exit /b 1
+)
+if not exist "%PYTHON_ARCHIVE%" (
+    echo [%DATE% %TIME%] Download command finished but archive is missing.>>"%PYTHON_DOWNLOAD_LOG%"
+    exit /b 1
+)
+for %%A in ("%PYTHON_ARCHIVE%") do set "PYTHON_ARCHIVE_SIZE=%%~zA"
+if "!PYTHON_ARCHIVE_SIZE!"=="0" (
+    echo [%DATE% %TIME%] Downloaded archive is empty.>>"%PYTHON_DOWNLOAD_LOG%"
+    del "%PYTHON_ARCHIVE%" >nul 2>&1
+    exit /b 1
+)
+echo [%DATE% %TIME%] Downloaded !PYTHON_ARCHIVE_SIZE! bytes from !PYTHON_SOURCE!.>>"%PYTHON_DOWNLOAD_LOG%"
+exit /b 0
+
+:python_download_failed
+echo.
+echo   !RED![ERROR] Automatic Portable Python download failed.!RESET!
+echo.
+echo   Portable Python would normally be stored on the flash drive here:
+echo   !CYAN!%PYTHON_DIR%!RESET!
+echo.
+echo   Download log: !PYTHON_DOWNLOAD_LOG!
+echo.
+echo   Common causes: temporary CDN/network failure, antivirus blocking curl,
+echo   TLS/certificate issues, or a restricted corporate network.
+pause
+exit /b 1
+
+:after_python_download_helpers
+
 set "SKIP_UPDATE=0"
 set "QUICK_MODE=0"
 for %%A in (%*) do (

@@ -2,7 +2,7 @@ import { createServer } from 'http';
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, unlinkSync } from 'fs';
 import { join, dirname, resolve, relative, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
-import { execSync, exec } from 'child_process';
+import { execSync, exec, execFileSync } from 'child_process';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = join(__dirname, '..'); // Portable_AI_USB root
@@ -17,9 +17,35 @@ const PLATFORM_DIR = IS_WIN ? 'win' : IS_MAC ? 'darwin' : 'linux';
 const ARCH_DIR = process.arch === 'x64' || process.arch === 'amd64' ? 'x64' : 'arm64';
 const BIN_DIR = join(ROOT_DIR, 'engine', `node-${PLATFORM_DIR}-${ARCH_DIR}`, 'bin');
 const PORT = 3000;
+const PORTABLE_ENV = {
+    ...process.env,
+    CLAUDE_CONFIG_DIR: join(DATA_DIR, 'openclaude'),
+    HOME: join(DATA_DIR, 'home'),
+    USERPROFILE: join(DATA_DIR, 'home'),
+    APPDATA: join(DATA_DIR, 'app_data'),
+    LOCALAPPDATA: join(DATA_DIR, 'local_app_data'),
+    XDG_CONFIG_HOME: join(DATA_DIR, 'config'),
+    XDG_DATA_HOME: join(DATA_DIR, 'app_data'),
+    XDG_CACHE_HOME: join(DATA_DIR, 'cache'),
+};
 let WORK_DIR = ROOT_DIR; // Default working directory
 
 // ─── Helpers ─────────────────────────────────────────────────
+
+function ensurePortableDirs() {
+    for (const dir of [
+        PORTABLE_ENV.CLAUDE_CONFIG_DIR,
+        PORTABLE_ENV.HOME,
+        PORTABLE_ENV.APPDATA,
+        PORTABLE_ENV.LOCALAPPDATA,
+        PORTABLE_ENV.XDG_CONFIG_HOME,
+        PORTABLE_ENV.XDG_DATA_HOME,
+        PORTABLE_ENV.XDG_CACHE_HOME,
+        CHATS_DIR,
+    ]) {
+        if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    }
+}
 
 function readConfig() {
     if (!existsSync(ENV_FILE)) return {};
@@ -94,6 +120,8 @@ function sendJSON(res, status, obj) {
     res.end(JSON.stringify(obj));
 }
 
+ensurePortableDirs();
+
 function getInstalledVersion() {
     // Check the engine directory for openclaude
     try {
@@ -105,20 +133,27 @@ function getInstalledVersion() {
 
 function getLatestVersion() {
     try {
-        return execSync('npm view @gitlawb/openclaude version', { encoding: 'utf-8', timeout: 10000 }).trim();
+        return execSync('npm view @gitlawb/openclaude version', {
+            encoding: 'utf-8',
+            timeout: 10000,
+            env: PORTABLE_ENV,
+        }).trim();
     } catch { return null; }
 }
 
 function getSystemInfo() {
-    const whichCmd = IS_WIN ? 'where' : 'which';
+    const portableGitPath = existsSync(join(ROOT_DIR, 'engine', 'git-win-x64', 'cmd', 'git.exe'))
+        ? join(ROOT_DIR, 'engine', 'git-win-x64', 'cmd', 'git.exe')
+        : join(ROOT_DIR, 'engine', 'git-win-x64', 'bin', 'git.exe');
+    const portablePythonPath = join(ROOT_DIR, 'engine', 'python', 'python.exe');
     const info = {
         nodeVersion: process.version, platform: process.platform, arch: process.arch,
-        hasGit: IS_WIN ? existsSync(join(BIN_DIR, 'git', 'cmd', 'git.exe')) || (() => { try { execSync('where git', { stdio: 'pipe' }); return true; } catch { return false; } })()
-            : (() => { try { execSync('which git', { stdio: 'pipe' }); return true; } catch { return false; } })(),
-        hasPython: IS_WIN ? existsSync(join(BIN_DIR, 'python', 'python.exe')) || (() => { try { execSync('where python', { stdio: 'pipe' }); return true; } catch { return false; } })()
-            : (() => { try { execSync('which python3 || which python', { stdio: 'pipe' }); return true; } catch { return false; } })(),
-        portableGit: IS_WIN && existsSync(join(BIN_DIR, 'git', 'cmd', 'git.exe')),
-        portablePython: IS_WIN && existsSync(join(BIN_DIR, 'python', 'python.exe')),
+        hasGit: IS_WIN ? existsSync(portableGitPath) || (() => { try { execSync('where git', { stdio: 'pipe', env: PORTABLE_ENV }); return true; } catch { return false; } })()
+            : (() => { try { execSync('which git', { stdio: 'pipe', env: PORTABLE_ENV }); return true; } catch { return false; } })(),
+        hasPython: IS_WIN ? existsSync(portablePythonPath) || (() => { try { execSync('where python', { stdio: 'pipe', env: PORTABLE_ENV }); return true; } catch { return false; } })()
+            : (() => { try { execSync('which python3 || which python', { stdio: 'pipe', env: PORTABLE_ENV }); return true; } catch { return false; } })(),
+        portableGit: IS_WIN && existsSync(portableGitPath),
+        portablePython: IS_WIN && existsSync(portablePythonPath),
         engineVersion: getInstalledVersion(),
         ollamaInstalled: existsSync(join(DATA_DIR, 'ollama', 'ollama.exe')) || existsSync(join(DATA_DIR, 'ollama', 'ollama')),
         diskFree: 0, diskTotal: 0,
@@ -126,13 +161,21 @@ function getSystemInfo() {
     try {
         if (IS_WIN) {
             const drive = ROOT_DIR.charAt(0);
-            const out = execSync(`wmic logicaldisk where "DeviceID='${drive}:'" get FreeSpace,Size /format:csv`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
+            const out = execSync(`wmic logicaldisk where "DeviceID='${drive}:'" get FreeSpace,Size /format:csv`, {
+                encoding: 'utf-8',
+                stdio: ['pipe', 'pipe', 'pipe'],
+                env: PORTABLE_ENV,
+            });
             const lines = out.trim().split('\n').filter(l => l.trim());
             const last = lines[lines.length - 1].split(',');
             info.diskFree = parseInt(last[1]) || 0;
             info.diskTotal = parseInt(last[2]) || 0;
         } else {
-            const out = execSync(`df -k "${ROOT_DIR}" | tail -1`, { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] });
+            const out = execSync(`df -k "${ROOT_DIR}" | tail -1`, {
+                encoding: 'utf-8',
+                stdio: ['pipe', 'pipe', 'pipe'],
+                env: PORTABLE_ENV,
+            });
             const parts = out.trim().split(/\s+/);
             info.diskTotal = (parseInt(parts[1]) || 0) * 1024;
             info.diskFree = (parseInt(parts[3]) || 0) * 1024;
@@ -330,7 +373,8 @@ function executeTool(name, args) {
                 try {
                     const output = execSync(args.command, {
                         cwd: WORK_DIR, encoding: 'utf-8', timeout: 30000,
-                        stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 1024 * 1024
+                        stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 1024 * 1024,
+                        env: PORTABLE_ENV,
                     });
                     return { success: true, output: output.slice(0, 5000), exitCode: 0 };
                 } catch (e) {
@@ -343,7 +387,12 @@ function executeTool(name, args) {
                     const cmd = process.platform === 'win32'
                         ? `findstr /S /N /I /C:"${args.pattern}" "${searchPath}\\*"`
                         : `grep -rnI "${args.pattern}" "${searchPath}" --include="*" | head -30`;
-                    const output = execSync(cmd, { encoding: 'utf-8', timeout: 15000, stdio: ['pipe', 'pipe', 'pipe'] });
+                    const output = execSync(cmd, {
+                        encoding: 'utf-8',
+                        timeout: 15000,
+                        stdio: ['pipe', 'pipe', 'pipe'],
+                        env: PORTABLE_ENV,
+                    });
                     return { success: true, matches: output.slice(0, 5000) };
                 } catch (e) {
                     if (e.status === 1) return { success: true, matches: '', message: 'No matches found' };
@@ -907,7 +956,11 @@ const server = createServer(async (req, res) => {
         // Logs
         if (url.pathname === '/api/logs' && req.method === 'GET') return sendJSON(res, 200, { logs: getSessionLogs() });
         if (url.pathname === '/api/logs/read' && req.method === 'GET') {
-            const filePath = join(ROOT_DIR, url.searchParams.get('path') || '');
+            const requestedPath = url.searchParams.get('path') || '';
+            const filePath = resolve(join(ROOT_DIR, requestedPath));
+            if (!filePath.startsWith(resolve(DATA_DIR)) && !filePath.startsWith(resolve(ROOT_DIR, 'engine'))) {
+                return sendJSON(res, 400, { error: 'Only portable data files can be read' });
+            }
             if (!existsSync(filePath)) return sendJSON(res, 404, { error: 'Not found' });
             return sendJSON(res, 200, { content: readFileSync(filePath, 'utf-8').slice(0, 10000) });
         }
@@ -919,7 +972,15 @@ const server = createServer(async (req, res) => {
         }
         if (url.pathname === '/api/updates/install' && req.method === 'POST') {
             try {
-                execSync('npm install @gitlawb/openclaude@latest --no-audit --no-fund', { cwd: BIN_DIR, encoding: 'utf-8', timeout: 60000 });
+                const npmCmd = IS_WIN
+                    ? join(ROOT_DIR, 'engine', 'node-win-x64', 'npm.cmd')
+                    : join(BIN_DIR, 'npm');
+                execFileSync(npmCmd, ['install', '@gitlawb/openclaude@latest', '--no-audit', '--no-fund', '--cache', join(DATA_DIR, 'npm-cache')], {
+                    cwd: ROOT_DIR,
+                    encoding: 'utf-8',
+                    timeout: 60000,
+                    env: PORTABLE_ENV,
+                });
                 return sendJSON(res, 200, { success: true, version: getInstalledVersion() });
             } catch (e) { return sendJSON(res, 500, { error: e.message }); }
         }
@@ -929,11 +990,11 @@ const server = createServer(async (req, res) => {
             const { mode } = await readBody(req);
             const quickFlag = mode === 'limitless' ? ' --quick' : '';
             if (IS_WIN) {
-                const batFile = join(ROOT_DIR, 'Windows', 'Start_AI.bat');
-                exec(`start cmd /k "${batFile}"${quickFlag}`, { cwd: join(ROOT_DIR, 'Windows') });
+                const batFile = join(ROOT_DIR, 'START.bat');
+                exec(`start "" cmd /k "\"${batFile}\"${quickFlag}"`, { cwd: ROOT_DIR, env: PORTABLE_ENV });
             } else {
-                const shFile = join(ROOT_DIR, PLATFORM_DIR, PLATFORM_DIR === 'Mac' ? 'Start_AI.command' : 'start_ai.sh');
-                exec(`bash "${shFile}"${quickFlag}`, { cwd: join(ROOT_DIR, PLATFORM_DIR) });
+                const shFile = join(ROOT_DIR, 'start.sh');
+                exec(`bash "${shFile}"${quickFlag}`, { cwd: ROOT_DIR, env: PORTABLE_ENV });
             }
             return sendJSON(res, 200, { success: true });
         }

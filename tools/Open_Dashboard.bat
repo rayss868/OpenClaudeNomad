@@ -20,11 +20,23 @@ set "DATA_DIR=%USB_ROOT%data"
 
 :: Portable data - keep everything on USB
 set "CLAUDE_CONFIG_DIR=%DATA_DIR%\openclaude"
+set "PORTABLE_HOME=%DATA_DIR%\home"
 set "XDG_CONFIG_HOME=%DATA_DIR%\config"
 set "XDG_DATA_HOME=%DATA_DIR%\app_data"
+set "XDG_CACHE_HOME=%DATA_DIR%\cache"
+set "APPDATA=%DATA_DIR%\app_data"
+set "LOCALAPPDATA=%DATA_DIR%\local_app_data"
+set "HOME=%PORTABLE_HOME%"
+set "USERPROFILE=%PORTABLE_HOME%"
+set "PORTABLE_BROWSER_PROFILE=%DATA_DIR%\browser-profile"
 if not exist "%CLAUDE_CONFIG_DIR%" mkdir "%CLAUDE_CONFIG_DIR%"
+if not exist "%PORTABLE_HOME%" mkdir "%PORTABLE_HOME%"
 if not exist "%XDG_CONFIG_HOME%" mkdir "%XDG_CONFIG_HOME%"
 if not exist "%XDG_DATA_HOME%" mkdir "%XDG_DATA_HOME%"
+if not exist "%XDG_CACHE_HOME%" mkdir "%XDG_CACHE_HOME%"
+if not exist "%APPDATA%" mkdir "%APPDATA%"
+if not exist "%LOCALAPPDATA%" mkdir "%LOCALAPPDATA%"
+if not exist "%PORTABLE_BROWSER_PROFILE%" mkdir "%PORTABLE_BROWSER_PROFILE%"
 
 echo.
 echo %CYAN%=========================================================%R%
@@ -49,8 +61,8 @@ echo   %CYAN%[~] Starting dashboard server...%R%
 echo   %DIM%Dashboard will be available at %BOLD%http://localhost:3000%R%
 echo.
 
-:: Open browser
-start "" "http://localhost:3000"
+:: Open browser with portable profile when available
+call :open_browser
 
 echo   %GREEN%[OK] Browser opened!%R%
 echo   %DIM%Press Ctrl+C to stop the dashboard.%R%
@@ -59,6 +71,27 @@ echo.
 "%NODE%" "%DASHBOARD%"
 pause
 goto :eof
+
+:open_browser
+set "BROWSER_URL=http://localhost:3000"
+if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (
+    start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --user-data-dir="%PORTABLE_BROWSER_PROFILE%\edge" "%BROWSER_URL%"
+    exit /b 0
+)
+if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" (
+    start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --user-data-dir="%PORTABLE_BROWSER_PROFILE%\edge" "%BROWSER_URL%"
+    exit /b 0
+)
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" (
+    start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --user-data-dir="%PORTABLE_BROWSER_PROFILE%\chrome" "%BROWSER_URL%"
+    exit /b 0
+)
+if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" (
+    start "" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" --user-data-dir="%PORTABLE_BROWSER_PROFILE%\chrome" "%BROWSER_URL%"
+    exit /b 0
+)
+start "" "%BROWSER_URL%"
+exit /b 0
 
 :: ---------------------------------------------------------
 ::   ERROR HANDLERS
@@ -91,7 +124,7 @@ set /p "PORT_CHOICE=  Select (1 or 2): "
 if "%PORT_CHOICE%"=="1" (
     echo.
     echo   %CYAN%[~] Opening browser...%R%
-    start "" "http://localhost:3000"
+    call :open_browser
     echo   %GREEN%[OK] Browser opened!%R%
     echo.
     pause

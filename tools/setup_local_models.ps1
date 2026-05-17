@@ -6,6 +6,28 @@ $EnvFile = "$DataDir\ai_settings.env"
 $ModelsDir = "$DataDir\models"
 $OllamaDir = "$DataDir\ollama"
 
+# Portable data - keep everything on USB during local model setup
+$PortableHome = "$DataDir\home"
+$PortableConfig = "$DataDir\config"
+$PortableAppData = "$DataDir\app_data"
+$PortableLocalAppData = "$DataDir\local_app_data"
+$PortableCache = "$DataDir\cache"
+$PortableTemp = "$DataDir\temp"
+$PortableOpenClaude = "$DataDir\openclaude"
+foreach ($dir in @($PortableHome, $PortableConfig, $PortableAppData, $PortableLocalAppData, $PortableCache, $PortableTemp, $PortableOpenClaude, $ModelsDir, $OllamaDir)) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+}
+$env:HOME = $PortableHome
+$env:USERPROFILE = $PortableHome
+$env:APPDATA = $PortableAppData
+$env:LOCALAPPDATA = $PortableLocalAppData
+$env:XDG_CONFIG_HOME = $PortableConfig
+$env:XDG_DATA_HOME = $PortableAppData
+$env:XDG_CACHE_HOME = $PortableCache
+$env:CLAUDE_CONFIG_DIR = $PortableOpenClaude
+$env:TEMP = $PortableTemp
+$env:TMP = $PortableTemp
+
 $ModelCatalog = @(
     # Category 1: Gemma 4 Family (Optimized GGUFs)
     @{ Num=1; Category="Gemma 4 Family (Optimized GGUFs)"; Name="Gemma 4 E2B (Q4_K_M)"; Tag="https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf"; Size="3.1"; Input="Text"; Label="STANDARD"; Badge="BEST BALANCE" },
@@ -198,8 +220,9 @@ Write-Host "`n[4/4] Pulling Models (This guarantees perfectly configured Tool Su
 $downloadErrors = @()
 
 $env:OLLAMA_MODELS = "$OllamaDir\data"
+$env:OLLAMA_HOST = "127.0.0.1:11434"
 Write-Host "`n      Starting background Ollama server on USB..." -ForegroundColor DarkGray
-$ServerProcess = Start-Process -FilePath $OllamaExe -ArgumentList "serve" -WindowStyle Hidden -PassThru
+$ServerProcess = Start-Process -FilePath $OllamaExe -ArgumentList "serve" -WindowStyle Hidden -PassThru -WorkingDirectory $OllamaDir
 Start-Sleep -Seconds 5
 
 $idx = 1
@@ -257,7 +280,7 @@ foreach ($m in $SelectedModels) {
             Write-Host "      Importing into Ollama as '$modelNameLocal'..." -ForegroundColor Cyan
             Push-Location $ModelsDir
             $createArgs = "create $modelNameLocal -f Modelfile-$modelNameLocal"
-            $createProcess = Start-Process -FilePath $OllamaExe -ArgumentList $createArgs -Wait -NoNewWindow -PassThru
+            $createProcess = Start-Process -FilePath $OllamaExe -ArgumentList $createArgs -Wait -NoNewWindow -PassThru -WorkingDirectory $ModelsDir
             Pop-Location
             
             if ($createProcess.ExitCode -eq 0) {
@@ -288,7 +311,7 @@ foreach ($m in $SelectedModels) {
     
     try {
         $pullArgs = "pull $($m.Tag)"
-        $pullProcess = Start-Process -FilePath $OllamaExe -ArgumentList $pullArgs -Wait -NoNewWindow -PassThru
+        $pullProcess = Start-Process -FilePath $OllamaExe -ArgumentList $pullArgs -Wait -NoNewWindow -PassThru -WorkingDirectory $OllamaDir
         if ($pullProcess.ExitCode -ne 0) { throw "Exit code $($pullProcess.ExitCode)" }
         Write-Host "      Pull complete!" -ForegroundColor Green
     } catch {

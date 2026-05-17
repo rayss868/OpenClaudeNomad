@@ -617,17 +617,29 @@ const defaults = { gemini:'gemini-2.0-pro-exp-02-05', anthropic:'claude-3-7-sonn
 const providerNames = { openrouter:'OpenRouter', gemini:'Gemini', anthropic:'Claude', ollama:'Ollama', openai:'OpenAI', nvidia:'NVIDIA NIM', deepseek:'DeepSeek', lmstudio:'LM Studio', 'custom-openai':'Custom OpenAI-Compatible' };
 
 // ─── Init ────────────────────────────────────────────────────
+const portableStore = {
+  get(key) {
+    try { return sessionStorage.getItem(key); } catch { return null; }
+  },
+  set(key, value) {
+    try { sessionStorage.setItem(key, value); } catch {}
+  },
+  remove(key) {
+    try { sessionStorage.removeItem(key); } catch {}
+  }
+};
+
 (async function init() {
-  const saved = localStorage.getItem('theme');
+  const saved = portableStore.get('theme');
   if (saved) document.documentElement.dataset.theme = saved;
   loadConfig();
   await loadChatList();
   initScrollTracking();
   loadWorkDir();
-  const savedAgent = localStorage.getItem('agentMode');
+  const savedAgent = portableStore.get('agentMode');
   if (savedAgent === 'true') { agentMode = true; document.getElementById('agentToggle').checked = true; document.getElementById('workdirBar').style.display = 'flex'; }
   // Restore last active chat on refresh
-  const lastChatId = localStorage.getItem('activeChatId');
+  const lastChatId = portableStore.get('activeChatId');
   if (lastChatId) { try { await openChatById(lastChatId); } catch {} }
 })();
 
@@ -680,7 +692,7 @@ function toggleTheme() {
   const html = document.documentElement;
   const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
   html.dataset.theme = next;
-  localStorage.setItem('theme', next);
+  portableStore.set('theme', next);
 }
 
 // ─── Page Navigation ─────────────────────────────────────────
@@ -733,9 +745,9 @@ async function openChatById(id) {
   try {
     const res = await fetch(`${API}/api/chats/${id}`);
     const chat = await res.json();
-    if (chat.error) { localStorage.removeItem('activeChatId'); return; }
+    if (chat.error) { portableStore.remove('activeChatId'); return; }
     currentChatId = id;
-    localStorage.setItem('activeChatId', id);
+    portableStore.set('activeChatId', id);
     chatMessages = chat.messages || [];
     renderMessages(chatMessages);
     document.getElementById('topbarTitle').textContent = chat.title;
@@ -766,7 +778,7 @@ async function executeDelete() {
     if (data.success) {
       if (currentChatId === id) {
         currentChatId = null;
-        localStorage.removeItem('activeChatId');
+        portableStore.remove('activeChatId');
         chatMessages = [];
         document.getElementById('messages').innerHTML = '';
         document.getElementById('messages').style.display = 'none';
@@ -791,7 +803,7 @@ async function startNewChat() {
     const res = await fetch(`${API}/api/chats`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ title:'New Conversation' }) });
     const { id } = await res.json();
     currentChatId = id;
-    localStorage.setItem('activeChatId', id);
+    portableStore.set('activeChatId', id);
     chatMessages = [];
     document.getElementById('messages').innerHTML = '';
     document.getElementById('messages').style.display = 'none';
@@ -827,7 +839,7 @@ function resetMode() {
 
 function toggleAgent(enabled) {
   agentMode = enabled;
-  localStorage.setItem('agentMode', enabled);
+  portableStore.set('agentMode', enabled);
   document.getElementById('workdirBar').style.display = enabled ? 'flex' : 'none';
   document.getElementById('chatInput').placeholder = enabled ? 'Ask agent to create files, run commands...' : 'Message AI...';
   if (enabled) loadWorkDir();
